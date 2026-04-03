@@ -1,0 +1,9 @@
+# Core dependencies for the Banking Assistant
+torch>=2.0.0
+transformers>=4.36.0
+numpy>=1.24.0
+
+# Optional but recommended
+accelerate>=0.24.0  # For better GPU memory management
+peft>=0.7.0  # For LoRA adapter support
+bitsandbytes>=0.41.0  # For quantization support (optional)
