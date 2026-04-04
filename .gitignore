@@ -40,6 +40,8 @@ data/faiss_index.bin
 data/faiss_metadata.json
 data/metadata.pkl
 data/question_embeddings.npy
+data/permanent_uploads/
+data/permanent_uploads.json
 
 # Runtime / temporary files
 *.tmp

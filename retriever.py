@@ -8,7 +8,7 @@ from typing import Iterable
 import faiss
 import numpy as np
 
-from embeddings import clean_numbers, get_embedding_service, normalize_currency
+from embeddings import clean_numbers, format_searchable_text, get_embedding_service, normalize_currency
 from index import FaissIndexManager, resolve_default_dataset_path
 
 
@@ -138,6 +138,7 @@ class SmartRetriever:
         top_k: int | None = None,
         forced_category: str | None = None,
         allow_category_fallback: bool = True,
+        extra_items: list[dict] | None = None,
     ) -> list[RetrievedItem]:
         normalized_query = self.normalize_query(query)
         detected_category = forced_category if forced_category is not None else self.detect_category(normalized_query, self.category_map)
@@ -180,6 +181,42 @@ class SmartRetriever:
                     if idx < 0:
                         continue
                     merged[idx] = max(merged.get(idx, float("-inf")), float(score))
+
+            transient_rows: list[dict] = []
+            if extra_items:
+                for item in extra_items:
+                    if not isinstance(item, dict):
+                        continue
+                    question = str(item.get("question", "")).strip()
+                    answer = str(item.get("answer", "")).strip()
+                    if not question or not answer:
+                        continue
+                    category = str(item.get("category", "Uploaded Documents")).strip() or "Uploaded Documents"
+                    short_name = str(item.get("short_name", "UPL")).strip() or "UPL"
+                    if detected_category is not None and category != detected_category:
+                        continue
+                    transient_rows.append(
+                        {
+                            "category": category,
+                            "short_name": short_name,
+                            "type": str(item.get("type", "account")).strip() or "account",
+                            "question": question,
+                            "answer": answer,
+                        }
+                    )
+
+                if transient_rows:
+                    transient_vectors = self.embedding_service.encode([format_searchable_text(row) for row in transient_rows])
+                    for row_index, row_vector in enumerate(transient_vectors):
+                        for vector in query_vectors:
+                            score = float(np.dot(vector, row_vector))
+                            if detected_category is not None:
+                                score += 0.2
+                            merged[len(self.index_manager.metadata) + row_index] = max(
+                                merged.get(len(self.index_manager.metadata) + row_index, float("-inf")),
+                                score,
+                            )
+
             ranked = sorted(merged.items(), key=lambda item: item[1], reverse=True)
             ranked = ranked[: (top_k or self.top_k)]
             scores = np.array([[score for _, score in ranked]], dtype="float32")
@@ -189,7 +226,13 @@ class SmartRetriever:
         for idx, score in zip(indices[0], scores[0]):
             if idx < 0:
                 continue
-            row = self.index_manager.metadata[idx]
+            if idx < len(self.index_manager.metadata):
+                row = self.index_manager.metadata[idx]
+            else:
+                transient_idx = idx - len(self.index_manager.metadata)
+                if transient_idx >= len(transient_rows):
+                    continue
+                row = transient_rows[transient_idx]
             results.append(
                 RetrievedItem(
                     category=row.get("category", "Unknown"),

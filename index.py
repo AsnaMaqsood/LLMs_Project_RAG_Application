@@ -81,6 +81,8 @@ class FaissIndexManager:
             raise FileNotFoundError(f"Dataset file not found: {self.dataset_path}")
 
         current_signature = self._signature()
+        if not force_rebuild and self.index is not None and self.dataset_signature == current_signature:
+            return
         if not force_rebuild and self._load_artifacts() and self.dataset_signature == current_signature:
             return
 
@@ -96,7 +98,7 @@ class FaissIndexManager:
         self.dataset_signature = current_signature
         self._save_artifacts()
 
-    def add_documents(self, new_items: Iterable[dict]) -> int:
+    def add_documents(self, new_items: Iterable[dict], persist: bool = True) -> int:
         docs: list[dict] = []
         for item in new_items:
             if not isinstance(item, dict):
@@ -124,6 +126,9 @@ class FaissIndexManager:
         vectors = self.embedding_service.encode([format_searchable_text(x) for x in docs])
         self.index.add(vectors)
         self.metadata.extend(docs)
+
+        if not persist:
+            return len(docs)
 
         existing = json.loads(self.dataset_path.read_text(encoding="utf-8"))
         existing.extend(docs)

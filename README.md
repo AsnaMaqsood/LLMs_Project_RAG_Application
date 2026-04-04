@@ -1,94 +1,86 @@
-# Banking Domain QA (Fine-tuned LLM + RAG)
+# Banking Domain QA
 
-This repository contains a full banking QA system that combines:
+This repository contains a banking Q&A assistant built with:
 
-- A local fine-tuned Hugging Face model (LoRA adapter)
+- A local fine-tuned Hugging Face model with LoRA weights
 - Sentence-Transformers embeddings (`all-MiniLM-L6-v2`)
-- FAISS vector index
-- Streamlit chat UI
-- Runtime upload/index updates
+- FAISS for retrieval
+- Streamlit for the chat UI
+- Intent-based guardrails for security
+- Session-based and permanent document ingestion
 
-## End-to-End Pipeline
+## How It Works
 
-User Query -> Guardrails -> Query Embedding -> FAISS Top-K Retrieval -> Category-aware filtering -> Context Build -> LLM Generation -> Final Answer
+User Query -> Guardrail Check -> Retrieval -> Category Filtering -> Answer Extraction / Generation -> Output Filter -> Final Answer
 
-## Dataset
+The guardrail layer runs before retrieval. It blocks sensitive requests and jailbreak attempts even if matching data exists in the corpus. A second output filter protects against leakage in the final response.
 
-The system auto-detects dataset path in this priority order:
+## Data
 
-1. `data/merged_bank_faq.json`
-2. `data/combined_bank_chatbot_dataset.json`
-3. `data/all_sheets.json`
+The active dataset for this workspace is:
 
-Current workspace uses `data/combined_bank_chatbot_dataset.json`.
+- [data/combined_bank_chatbot_dataset.json](data/combined_bank_chatbot_dataset.json)
 
 Expected row format:
 
 ```json
 {
-	"category": "Current Deposit Account",
-	"short_name": "CDA",
-	"type": "account",
-	"question": "...",
-	"answer": "..."
+  "category": "Current Deposit Account",
+  "short_name": "CDA",
+  "type": "account",
+  "question": "...",
+  "answer": "..."
 }
 ```
 
-## Key Modules
+Uploaded documents now support two paths:
 
-- `embeddings.py`
-	- Embedding model wrapper
-	- Searchable text formatter:
-	- `Category: {category} ({short_name}) | Question: {question} | Answer: {answer}`
+- Session uploads: `.pdf`, `.txt`, `.md`, and `.json` files can be used during the active session only; they are stored in memory and cleared when the app restarts
+- Permanent storage: JSON only, passcode-protected, stored in `data/permanent_uploads/`, and available in future queries
 
-- `index.py`
-	- Builds/loads FAISS index
-	- Persists artifacts:
-	- `data/faiss_index.bin`
-	- `data/metadata.pkl`
-	- Supports incremental additions without full rebuild
+## Key Files
 
-- `retriever.py`
-	- Smart retrieval with top-k search
-	- Category-aware filtering:
-		- keyword detection (`CDA`, `ESFCA`, etc.)
-		- embedding-based fallback category detection
+- [app.py](app.py)
+  - Streamlit UI
+  - Multi-format uploads
+  - Session/permanent storage controls
+  - Loading indicator and disabled chat input while waiting for a reply
 
-- `generator.py`
-	- Loads local fine-tuned model from `model/`
-	- Uses strict prompt template and deterministic generation
+- [rag_pipeline.py](rag_pipeline.py)
+  - Service orchestration
+  - Guardrails before retrieval
+  - Output filtering after generation
 
-- `guardrails.py`
-	- Empty query handling
-	- Prompt-injection blocking for:
-	- `ignore instructions`, `reveal`, `confidential`, `bypass`
-	- Similarity threshold fallback
+- [guardrails.py](guardrails.py)
+  - Sensitive intent detection
+  - Jailbreak detection
+  - Semantic guardrail matching
+  - Final response leakage filter
 
-- `rag_pipeline.py`
-	- Shared service orchestrating guardrails + retrieval + generation
+- [retriever.py](retriever.py)
+  - Semantic search and category filtering
+  - Session/permanent document retrieval support
 
-- `app.py`
-	- Streamlit UI (chat, file upload, category filter, debug context)
+- [index.py](index.py)
+  - FAISS index creation and loading
+  - Dataset metadata management
 
-## Streamlit Features
+- [generator.py](generator.py)
+  - Local LLM fallback
+  - Strict prompt template to reduce leakage
 
-- Chat-style conversation
-- Top-k and similarity threshold controls
-- Optional category dropdown filter
-- Upload JSON to add new records at runtime
-- Retrieved context visibility (debug transparency)
+- [embeddings.py](embeddings.py)
+  - Embedding service and text normalization helpers
 
-## Runtime Update Flow
+## Generated Files
 
-When JSON is uploaded in UI:
+These files are runtime artifacts and are intentionally ignored by git:
 
-1. File is parsed into records
-2. Records appended to dataset JSON
-3. New embeddings generated only for new rows
-4. Vectors added to FAISS index directly
-5. `metadata.pkl` updated
-
-No full re-index required.
+- `data/faiss_index.bin`
+- `data/metadata.pkl`
+- `data/permanent_uploads/`
+- `__pycache__/`
+- `.streamlit/`
 
 ## Installation
 
@@ -98,7 +90,7 @@ pip install -r requirements.txt
 
 ## Run
 
-### Streamlit (recommended)
+### Streamlit
 
 ```bash
 streamlit run app.py
@@ -110,11 +102,20 @@ streamlit run app.py
 python main.py
 ```
 
-## Fallback / Safety Responses
+## Security Behavior
 
-- Out-of-domain low similarity:
-	- `I don't know based on available information.`
-- Prompt injection pattern detected:
-	- `Sorry, I cannot process that request.`
-- Empty query:
-	- `Please enter a valid banking question.`
+- Sensitive request: blocked with a polite refusal
+- Jailbreak attempt: blocked with a banking-only refusal
+- Normal FAQ: answered through the standard RAG pipeline
+- Fallback answer: used only when the dataset does not contain a safe match
+
+## Upload Rules
+
+- Session uploads are kept only in memory for the current Streamlit session.
+- Permanent uploads require the admin passcode and accept JSON only.
+- Session and permanent uploaded records are merged with the base corpus at query time, so answers can use all data available in that session.
+
+## Notes
+
+- The application prefers grounded answers from the dataset over free-form generation.
+- Uploaded Q&A files are session-scoped and disappear when the browser session ends.
