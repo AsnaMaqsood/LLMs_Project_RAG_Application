@@ -1,5 +1,11 @@
 # Banking Domain QA
 
+## Course Documentation
+
+For the complete CS416 project report (introduction, architecture, SD techniques, branch audit, requirement mapping, and rubric-oriented analysis), see:
+
+- [PROJECT_DOCUMENTATION_CS416.md](PROJECT_DOCUMENTATION_CS416.md)
+
 This repository contains a banking Q&A assistant built with:
 
 - A local fine-tuned Hugging Face model with LoRA weights
