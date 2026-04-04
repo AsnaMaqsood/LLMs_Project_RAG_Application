@@ -1,0 +1,47 @@
+.venv/
+venv/
+ENV/
+env/
+
+__pycache__/
+*.py[cod]
+*$py.class
+
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+.ipynb_checkpoints/
+
+.DS_Store
+Thumbs.db
+
+.vscode/
+.idea/
+
+*.log
+
+# Streamlit local state
+.streamlit/
+
+# Local vector index/cache artifacts
+data/faiss.index
+data/faiss_index.bin
+data/faiss_metadata.json
+data/metadata.pkl
+data/question_embeddings.npy
+data/session_uploads.json
+
+# Runtime / temporary files
+*.tmp
+*.bak
