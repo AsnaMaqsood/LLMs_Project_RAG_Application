@@ -81,6 +81,16 @@ class SmartRetriever:
     def normalize_query(self, query: str) -> str:
         normalized = query.lower().strip()
         normalized = clean_numbers(normalize_currency(normalized))
+        typo_fixes = {
+            "teh": "the",
+            "accout": "account",
+            "acount": "account",
+            "featres": "features",
+            "fetures": "features",
+            "opne": "open",
+        }
+        for typo, fixed in typo_fixes.items():
+            normalized = re.sub(rf"\b{re.escape(typo)}\b", fixed, normalized)
         for key, value in self.category_synonyms.items():
             if key in normalized:
                 normalized = normalized.replace(key, value)

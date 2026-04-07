@@ -154,7 +154,7 @@ def _is_high_confidence_direct(top1_score: float, top2_score: float = 0.0) -> bo
     return False
 
 
-def _smart_context_selection(retrieved_items, top_score: float) -> list:
+def _smart_context_selection(retrieved_items, weak_cutoff: float = 0.60) -> list:
     """STEP 2: Smart context selection to avoid information dumping"""
     if not retrieved_items:
         print("[CONTEXT_SELECT] No items to select")
@@ -177,8 +177,8 @@ def _smart_context_selection(retrieved_items, top_score: float) -> list:
         return selected
     
     # CASE 3: Weak retrieval - fallback
-    if top1.score < 0.60:
-        print(f"[CONTEXT_SELECT] CASE 3: Weak retrieval {top1.score:.4f} < 0.60")
+    if top1.score < weak_cutoff:
+        print(f"[CONTEXT_SELECT] CASE 3: Weak retrieval {top1.score:.4f} < {weak_cutoff:.2f}")
         return []
     
     print(f"[CONTEXT_SELECT] DEFAULT: Top 3 items")
@@ -334,19 +334,39 @@ def _build_memory_block(chat_history: list[dict] | None, max_messages: int = 6) 
 def _build_contextual_query(query: str, chat_history: list[dict] | None) -> str:
     """STEP 4: Improve follow-up handling - combine short queries with previous context"""
     text = query.strip()
+    text = re.sub(r"^(?:no\s*,?\s*i\s*mean\s*|i\s*mean\s*|actually\s*,?\s*|sorry\s*,?\s*)", "", text, flags=re.IGNORECASE).strip()
     word_count = len(text.split())
     recent = _recent_conversation(chat_history)
     
     if not recent:
         return text
 
-    last_user = ""
-    for item in reversed(recent):
-        if item["role"] == "user":
-            last_user = item["content"]
-            break
+    user_turns = [item["content"] for item in recent if item["role"] == "user"]
+    if not user_turns:
+        return text
 
-    if not last_user:
+    def _is_referential(content: str) -> bool:
+        lowered = content.lower().strip()
+        if not lowered:
+            return False
+        referential_patterns = [
+            r"\bit\b", r"\bthat\b", r"\bthis\b", r"\bthey\b", r"\bthose\b",
+            r"\bthese\b", r"\bits\b", r"\btheir\b", r"\bthem\b", r"\bthis\s+account\b",
+            r"^what about\b", r"^and what about\b", r"^how about\b", r"^which\b",
+            r"^what\b", r"^why\b", r"^how\b", r"^and\b", r"^also\b", r"^same\b",
+            r"\bdifference\b", r"\bfeatures?\b", r"\bpros?\b",
+        ]
+        return any(re.search(pattern, lowered) for pattern in referential_patterns)
+
+    last_user = user_turns[-1]
+    anchor_user = last_user
+    if _is_referential(last_user):
+        for candidate in reversed(user_turns[:-1]):
+            if not _is_referential(candidate):
+                anchor_user = candidate
+                break
+
+    if not anchor_user:
         return text
 
     q_lower = text.lower()
@@ -362,7 +382,7 @@ def _build_contextual_query(query: str, chat_history: list[dict] | None) -> str:
         ]
         follow_up = any(re.search(pattern, q_lower) for pattern in follow_up_markers)
         if follow_up:
-            combined = f"{last_user} {text}"
+            combined = f"{anchor_user} {text}"
             print(f"[FOLLOW_UP] Combined: '{combined}'")
             return combined
     
@@ -373,7 +393,7 @@ def _build_contextual_query(query: str, chat_history: list[dict] | None) -> str:
     ]
     follow_up = any(re.search(pattern, q_lower) for pattern in follow_up_markers)
     if follow_up:
-        return f"Previous question: {last_user}. Follow-up: {text}"
+        return f"Previous question: {anchor_user}. Follow-up: {text}"
 
     return text
 
@@ -433,13 +453,14 @@ class BankingRAGService:
             print(f"[TOP_SCORE] {top_score:.4f}, {len(retrieved_items)} items, Top question: '{retrieved_items[0].question[:50]}...'")
         
         # STEP 2: Smart context selection
+        weak_cutoff = max(0.45, min(0.65, similarity_threshold))
         if retrieved_items:
-            context_items = _smart_context_selection(retrieved_items, top_score)
+            context_items = _smart_context_selection(retrieved_items, weak_cutoff=weak_cutoff)
         else:
             context_items = []
         
         # Weak retrieval -> fallback
-        if not context_items or top_score is None or top_score < 0.60:
+        if not context_items or top_score is None or top_score < weak_cutoff:
             print("[DECISION] Weak retrieval -> fallback")
             fallback = format_response("I'm sorry, I don't have that information at the moment.")
             return RagResponse(answer=fallback, retrieved=[], top_score=top_score)

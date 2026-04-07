@@ -81,7 +81,8 @@ all_categories = sorted(base_categories | upload_categories)
 with st.sidebar:
     st.header("Settings")
     top_k = st.slider("Top-K", min_value=3, max_value=8, value=5, step=1)
-    threshold = st.slider("Similarity threshold", min_value=0.10, max_value=0.95, value=0.35, step=0.05)
+    threshold = 0.5
+    st.caption("Similarity threshold is fixed at 0.50")
     category_filter = st.selectbox("Category filter (optional)", ["Auto"] + all_categories)
     show_context = st.checkbox("Show retrieved context", value=True)
 
